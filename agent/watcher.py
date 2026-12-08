@@ -5,6 +5,16 @@
     watcher.py install      Install and start the launch agent
     watcher.py uninstall    Stop and remove it
     watcher.py status       Is it running? Last log lines.
+    watcher.py sync         Bring the watcher's local copy up to date
+
+launchd jobs can't read iCloud Drive, other cloud folders, Documents,
+Desktop, Downloads or external volumes. Alfred's synced workflows folder is
+often in one of them. So `install` copies this script and the library to
+~/Library/Application Support/betterdisplay-profiles/watcher and runs that
+copy. If the profiles file is in such a place too, the copy reads a mirror
+of it instead. The Alfred workflow calls `sync` every time it runs, so code
+updates, settings and profile edits (also ones synced from another Mac)
+reach the watcher.
 
 It polls a cheap CoreGraphics fingerprint of the active displays (ids and
 pixel sizes) every couple of seconds, waits for changes to settle, then applies the auto profile marked `"watch": true` when a display appeared
@@ -26,8 +36,10 @@ import ctypes
 import ctypes.util
 import os
 import plistlib
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -39,6 +51,19 @@ import bdprofiles as core  # noqa: E402
 LABEL = "com.grybkov.betterdisplay.watcher"
 PLIST = Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
 LOG = Path.home() / "Library" / "Logs" / "betterdisplay-profiles-watcher.log"
+# What launchd runs: a local copy of agent/ and lib/, plus a prefs.plist.
+HOME = Path.home() / "Library" / "Application Support" / "betterdisplay-profiles" / "watcher"
+CODE = ("agent/watcher.py", "lib/bdprofiles.py")
+# The watcher's copy of the profiles, when it can't read the real file.
+MIRROR = core.LOCAL_DIR / "watcher-profiles.json"
+# Settings the watcher needs from the workflow configuration, with defaults.
+# Always written with a value: Alfred passes defaults as environment
+# variables and a shell does not, and the copy must come out the same.
+PASS_SETTINGS = {"BD_WATCH_NOTIFY": "1", "BD_BIN": core.BD_BIN}
+# launchd jobs get "Operation not permitted" here (TCC).
+PROTECTED = [Path.home() / d for d in (
+    "Library/Mobile Documents", "Library/CloudStorage", "Documents", "Desktop", "Downloads",
+)] + [Path("/Volumes")]
 
 # Wait this long after the last display event before acting. A layout switch
 # or a monitor waking up fires a burst of events over a second or two.
@@ -215,16 +240,94 @@ def _domain() -> str:
     return f"gui/{os.getuid()}"
 
 
+def launchd_can_read(path: Path) -> bool:
+    path = path.expanduser().resolve()
+    return not any(path == p or p in path.parents for p in PROTECTED)
+
+
+def _put(path: Path, data: bytes) -> bool:
+    """Write only when the content differs. True if it wrote."""
+    try:
+        if path.read_bytes() == data:
+            return False
+    except OSError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # Unique temp name: Alfred can run several filter processes at once.
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.chmod(tmp, 0o600 if path.suffix in (".json", ".plist") else 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return True
+
+
+def _copy_out() -> bool:
+    """Copy code and settings to HOME, mirror profiles if needed.
+
+    Runs from the workflow folder, where it can read everything. True when
+    code or settings changed, so the running watcher needs a restart.
+    """
+    if ROOT.resolve() == HOME.resolve():
+        raise core.BDError("Run this from the workflow folder, not from the watcher's copy")
+    changed = False
+    for rel in CODE:
+        changed |= _put(HOME / rel, (ROOT / rel).read_bytes())
+    src = core.profiles_path()
+    if launchd_can_read(src):
+        profiles = src
+    else:
+        profiles = MIRROR
+        if src.exists():
+            _put(MIRROR, src.read_bytes())
+    prefs = {"BD_PROFILES": str(profiles)}
+    prefs.update({k: core.setting(k, default) for k, default in PASS_SETTINGS.items()})
+    changed |= _put(HOME / "prefs.plist", plistlib.dumps(prefs))
+    return changed
+
+
+def sync() -> str:
+    """Bring HOME up to date with this workflow folder. No-op when the
+    watcher isn't installed. Restarts it when code or settings changed."""
+    if not PLIST.exists() or ROOT.resolve() == HOME.resolve():
+        return "nothing to do"
+    try:
+        with open(PLIST, "rb") as f:
+            program = plistlib.load(f).get("ProgramArguments", [])
+    except (OSError, plistlib.InvalidFileException):
+        program = []
+    if str(HOME / "agent" / "watcher.py") not in program:
+        install()  # installed by an older version, which ran it in place
+        return "reinstalled from the local copy"
+    if _copy_out():
+        # Don't wait: kickstart blocks until launchd's restart throttle passes.
+        subprocess.Popen(
+            ["/bin/launchctl", "kickstart", "-k", f"{_domain()}/{LABEL}"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return "updated and restarting"
+    return "up to date"
+
+
 def install() -> str:
     LOG.parent.mkdir(parents=True, exist_ok=True)
     PLIST.parent.mkdir(parents=True, exist_ok=True)
-    script = str(Path(__file__).resolve())
+    _copy_out()
+    script = str(HOME / "agent" / "watcher.py")
     plist = {
         "Label": LABEL,
         "ProgramArguments": ["/usr/bin/python3", script, "run"],
         "RunAtLoad": True,
-        # Restart only while the script exists: if the workflow is moved or
-        # deleted, launchd stops instead of restarting a missing file forever.
+        # Restart only while the script exists, so removing the copy by
+        # hand stops launchd instead of restarting a missing file forever.
         "KeepAlive": {"PathState": {script: True}},
         "ThrottleInterval": 30,
         "LimitLoadToSessionType": "Aqua",
@@ -247,6 +350,8 @@ def install() -> str:
 
 def uninstall() -> str:
     _launchctl("bootout", f"{_domain()}/{LABEL}")
+    shutil.rmtree(HOME, ignore_errors=True)
+    MIRROR.unlink(missing_ok=True)
     if PLIST.exists():
         PLIST.unlink()
         return "Watcher removed"
@@ -259,7 +364,13 @@ def is_running() -> bool:
 
 
 def status() -> str:
-    lines = [f"installed: {PLIST.exists()}", f"running: {is_running()}", f"log: {LOG}"]
+    lines = [f"installed: {PLIST.exists()}", f"running: {is_running()}", f"runs: {HOME}"]
+    try:
+        with open(HOME / "prefs.plist", "rb") as f:
+            lines.append(f"profiles: {plistlib.load(f).get('BD_PROFILES')}")
+    except (OSError, plistlib.InvalidFileException):
+        pass
+    lines.append(f"log: {LOG}")
     if LOG.exists():
         with open(LOG, "rb") as f:
             f.seek(max(0, LOG.stat().st_size - 4096))
@@ -277,6 +388,8 @@ def main(argv: list[str]) -> int:
         print(uninstall())
     elif cmd == "status":
         print(status())
+    elif cmd == "sync":
+        print(sync())
     else:
         print(__doc__.strip())
         return 2

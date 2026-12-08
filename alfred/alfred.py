@@ -24,10 +24,14 @@ sys.path.insert(0, str(ROOT / "lib"))
 # The library's public API (load_profiles, cmd_apply, known_displays, ...).
 from bdprofiles import *  # noqa: E402,F403
 from bdprofiles import BD_BIN, BDError  # noqa: E402
-
 import updates  # noqa: E402  (alfred/updates.py)
 
 AGENT = ROOT / "agent" / "watcher.py"
+
+
+def _kw(name: str = "keyword") -> str:
+    """The keyword the user set in the workflow configuration, for help text."""
+    return setting(name, "bdpe" if name == "editor_keyword" else "bdp")
 
 
 # --------------------------------------------------------------------------
@@ -146,7 +150,7 @@ def _agent_items() -> list[dict]:
     running = "running: True" in _agent("status")
     target = watched_profile(load_profiles())
     does = (f"Applies '{target}' when the display layout changes" if target
-            else "No auto profile is set to apply automatically: open one with bdpe and check it")
+            else f"No auto profile is set to apply automatically: open one with {_kw('editor_keyword')} and check it")
     if running:
         return [{"title": "Display watcher is running", "subtitle": f"{does}. ↩ to remove it",
                  "arg": "agent\tuninstall"}]
@@ -483,7 +487,7 @@ def _help_text(draft: dict) -> str:
     if draft.get("watch"):
         running = "running: True" in _agent("status")
         text += (". The display watcher applies this profile when the layout changes." if running
-                 else ". Checked to apply automatically, but the watcher isn't installed: type bdp agent.")
+                 else f". Checked to apply automatically, but the watcher isn't installed: type {_kw()} agent.")
     return text
 
 
@@ -510,7 +514,7 @@ def _auto_row_components(row: dict) -> list[dict]:
     if row["missing"]:
         detail = "not found: deleted or renamed. Uncheck to remove it"
     elif not row["natives"]:
-        detail = "never matches: no native resolution saved. Re-save it as a snapshot (⌘↩ in bdp)"
+        detail = f"never matches: no native resolution saved. Re-save it as a snapshot (⌘↩ in {_kw()})"
     else:
         detail = "matches " + ", ".join(row["natives"])
     status = _short_status(row["fits"])
@@ -746,7 +750,26 @@ def ui_main(cmd: str, args: list[str]) -> dict:
 # --------------------------------------------------------------------------
 
 
+def _sync_watcher() -> None:
+    """Keep the watcher's local copy current: code after an update, settings,
+    and profiles edited here or synced in from another Mac. Cheap when
+    nothing changed, a no-op when the watcher isn't installed."""
+    try:
+        sys.path.insert(0, str(AGENT.parent))
+        import watcher
+        watcher.sync()
+    except Exception:
+        pass  # never break Alfred over the optional watcher
+
+
 def main(argv: list[str]) -> int:
+    try:
+        return _main(argv)
+    finally:
+        _sync_watcher()
+
+
+def _main(argv: list[str]) -> int:
     if not argv:
         print(__doc__.strip())
         return 2
