@@ -6,5 +6,5 @@ cd "$(dirname "$0")/.."
 ./bin/gen-plist
 name="$(basename "$(pwd)").alfredworkflow"
 rm -f "$name"
-zip -qr "$name" info.plist README.md LICENSE lib alfred agent -x "*.DS_Store" -x "*/__pycache__/*"
+zip -qr "$name" info.plist icon.png README.md LICENSE lib alfred agent -x "*.DS_Store" -x "*/__pycache__/*"
 echo "Built $name"

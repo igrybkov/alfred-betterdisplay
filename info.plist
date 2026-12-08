@@ -42,7 +42,7 @@
 			</dict>
 			<dict>
 				<key>destinationuid</key>
-				<string>B1D0F11E-0000-4000-8000-000000000005</string>
+				<string>B1D0F11E-0000-4000-8000-000000000009</string>
 				<key>modifiers</key>
 				<integer>262144</integer>
 				<key>modifiersubtext</key>
@@ -108,6 +108,19 @@
 			<dict>
 				<key>destinationuid</key>
 				<string>B1D0F11E-0000-4000-8000-000000000003</string>
+				<key>modifiers</key>
+				<integer>0</integer>
+				<key>modifiersubtext</key>
+				<string></string>
+				<key>vitoclose</key>
+				<false/>
+			</dict>
+		</array>
+		<key>B1D0F11E-0000-4000-8000-000000000008</key>
+		<array>
+			<dict>
+				<key>destinationuid</key>
+				<string>B1D0F11E-0000-4000-8000-000000000005</string>
 				<key>modifiers</key>
 				<integer>0</integer>
 				<key>modifiersubtext</key>
@@ -263,6 +276,40 @@
 		<dict>
 			<key>config</key>
 			<dict>
+				<key>availableviaurlhandler</key>
+				<false/>
+				<key>triggerid</key>
+				<string>edit</string>
+			</dict>
+			<key>type</key>
+			<string>alfred.workflow.trigger.external</string>
+			<key>uid</key>
+			<string>B1D0F11E-0000-4000-8000-000000000008</string>
+			<key>version</key>
+			<integer>1</integer>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>externaltriggerid</key>
+				<string>edit</string>
+				<key>passinputasargument</key>
+				<true/>
+				<key>passvariables</key>
+				<false/>
+				<key>workflowbundleid</key>
+				<string>self</string>
+			</dict>
+			<key>type</key>
+			<string>alfred.workflow.output.callexternaltrigger</string>
+			<key>uid</key>
+			<string>B1D0F11E-0000-4000-8000-000000000009</string>
+			<key>version</key>
+			<integer>1</integer>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
 				<key>launchmode</key>
 				<integer>0</integer>
 				<key>path</key>
@@ -328,34 +375,46 @@ An **auto profile** lists other profiles and applies the first one that fits the
 1. Download the latest `.alfredworkflow` from [GitHub Releases](https://github.com/igrybkov/alfred-betterdisplay/releases).
 2. Double-click it to install in Alfred.
 3. In BetterDisplay, open **Settings → Integration** and enable **CLI** integration.
-4. Optional: type `bd agent` in Alfred to install the [watcher](#watcher).
+4. Optional: type `bdp agent` in Alfred to install the [watcher](#watcher).
+
+## Updates
+
+Once a day, when you open `bdp`, the workflow asks GitHub for the latest release in the background. If there is a newer one, `bdp` shows **Update available** at the top. Choosing it downloads the `.alfredworkflow` to `~/Downloads` and opens it, and Alfred asks before updating. Type `bdp update` to check right away.
+
+This is the only network access the workflow makes. It sends one request to `api.github.com` and nothing about you or your displays. Turn it off with **Updates** in the workflow configuration. Development checkouts (a git repository) never check.
 
 ## Requirements
 
 - BetterDisplay running, with CLI integration enabled.
 - BetterDisplay Pro for HDR and for turning displays on and off.
 - `/usr/bin/python3`, which ships with the Xcode Command Line Tools. No other dependencies.
-- Alfred 6 with the Powerpack, for the Alfred part. Alfred 5 mostly works but has no editor window.
+- Alfred 6 with the Powerpack, for the Alfred part. The editor uses Alfred UI, which is new in Alfred 6. Alfred 5 is untested.
 
 ## Usage
 
+The keywords are `bdp` and `bdpe` by default. Change them in the workflow configuration.
+
 ### Make a profile
 
-- **Snapshot:** set up your displays in BetterDisplay. Type `bd desk` in Alfred and choose **Save current setup as 'desk'**. Snapshots include physical displays only, so they never switch a virtual screen.
-- **Editor:** type `bde`. Pick a profile or **New profile**. Per display, choose Leave alone, On, Mirror main, Off or Toggle, then a resolution, refresh rate, HDR and Main. Save with ⌘S, or save and apply with ⌘↩.
+- **Snapshot:** set up your displays in BetterDisplay. Type `bdp desk` in Alfred and choose **Save current setup as 'desk'**. Snapshots include physical displays only, so they never switch a virtual screen.
+- **Editor:** type `bdpe`. Pick a profile or **New profile**. Per display, choose Leave alone, On, Mirror main, Off or Toggle, then a resolution, refresh rate, HDR and Main. Save with ⌘S, or save and apply with ⌘↩. Pick **New auto profile** to build an [auto profile](#auto-profiles) instead.
+
+![The editor with a display profile](images/editor.png)
 
 ### Switch
 
-Type `bd` and pick a profile.
+Type `bdp` and pick a profile.
+
+![bd lists your profiles](images/bd.png)
 
 | Key | Action |
 | --- | --- |
 | ↩ | Apply profile |
-| ⌘↩ | Overwrite profile with the current setup |
+| ⌘↩ | Overwrite profile with the current setup (not for auto profiles) |
 | ⌥↩ | Delete profile |
 | ⌃↩ | Open profile in the editor |
 
-Type `bd main` to make any connected display the main one without a profile. `bd main lg` filters by name.
+Type `bdp main` to make any connected display the main one without a profile. `bdp main lg` filters by name.
 
 ### Hotkeys and other launchers
 
@@ -365,37 +424,58 @@ Type `bd main` to make any connected display the main one without a profile. `bd
 
 ### Auto profiles
 
-```sh
-lib/bdprofiles.py auto Monitor Desk "Split 50" "Split 75" "Split 25"
-```
+An auto profile has no displays of its own. It holds an ordered list of other profiles. Applying it applies the first one that fits the displays you have right now.
 
-Applying `Monitor` applies the first candidate that fits. Snapshots record each display's native resolution, and a candidate fits when its displays report the same one. This tells monitor layouts apart even when the monitor keeps its identity. For example, an LG 40U990A reports a native 5120x2160 at full screen, 2560x2160 in a 50/50 picture-by-picture split, and 3840x2160 or 1280x2160 on the sides of a 75/25 split.
+**Why:** some monitors keep the same identity but change what they offer. A monitor that switches between full screen and a picture-by-picture split is the main case. One auto profile then covers every layout, and you don't have to remember which profile goes with which layout.
 
-Displays the candidates need are turned on first. So `Monitor` also wakes a monitor that a `Laptop` profile turned off. A missing built-in display does not stop a match, because closing the lid removes it from the list.
+**How "fits" works.** Every snapshot records each display's **native resolution**, the panel's real pixel size in that layout. A profile fits when every display it recorded a native resolution for is on and reports that same value now. Example with an LG 40U990A:
+
+| Monitor layout | Native resolution the Mac sees | Profile that fits |
+| --- | --- | --- |
+| Full screen, lid open | 5120x2160, built-in 3024x1964 | Desk + Laptop (both on) |
+| Full screen, lid closed | 5120x2160 | Desk |
+| 50/50 split | 2560x2160 | Split 50 |
+| 75/25 split, wide side | 3840x2160 | Split 75 |
+| 75/25 split, narrow side | 1280x2160 | Split 25 |
+
+Details:
+
+- The first profile in the list that fits wins. Order matters when two profiles could fit.
+- A profile with no native resolution saved never fits. Profiles made by snapshot or in the editor record it. A profile you wrote by hand may not.
+- Displays a candidate needs are turned on first, because native resolution can only be read from a display that is on. So applying it also wakes a monitor that a `Laptop` profile turned off.
+- A display a profile needs must be on and match. Closing the lid removes the built-in from the list, so a profile that records the built-in (Desk + Laptop) stops fitting and the next one (Desk) applies. Profiles that don't record the built-in are not affected by the lid.
+- If no profile fits, nothing changes, and the notification lists what the displays reported.
+
+**Set one up in the editor:**
+
+1. Save a profile for each layout first. Switch the monitor to the layout, arrange things in BetterDisplay, then type `bdp &lt;name&gt;` and choose **Save current setup**.
+2. Type `bdpe` and pick **New auto profile**.
+3. Check **Use** on each layout profile, and order them with ↑ and ↓. Each row shows what it matches on, and whether it fits right now. The line under the name bar says which profile would apply now.
+4. Optional: check **Apply automatically when the display layout changes** to have the [watcher](#watcher) use it.
+5. Type a name, for example `Monitor`, and press **Save**.
+
+![The editor with an auto profile](images/auto.png)
+
+Or from the command line: `lib/bdprofiles.py auto Monitor Desk "Split 50" "Split 75" "Split 25"`.
 
 ### Watcher
 
-An optional launch agent that applies an auto profile when the display layout changes. Install it with `bd agent` in Alfred, or:
+An optional launch agent. When the display layout changes, it applies the auto profile marked **Apply automatically when the display layout changes**. Nothing else ever runs it.
+
+- **What it applies:** the one auto profile with that mark. Set it in the editor, or with `lib/bdprofiles.py watch Monitor`. Only one profile can have it, so marking another one moves it. If no profile has it, for example after you delete that profile, the watcher does nothing and says so in its log. `bdp agent` always shows which profile it applies.
+- **When:** when a display appears, or when a display reports a new native resolution, which is what a monitor switching layouts does. Also once at login.
+- **When not:** displays going away, mode changes, mirroring. So it does not undo a profile that turns a monitor off, or a mode you picked by hand.
+- **Install or remove:** `bdp agent` in Alfred, or `agent/watcher.py install`, with `uninstall`, `status` and `run` (foreground) as the other commands.
+- **Cost:** it checks the list of active displays every 2 seconds. That is a few CoreGraphics calls. Display change callbacks would be nicer, but macOS does not deliver them to a plain Python process.
+- **Notifications:** on by default when it applies something. Turn them off with **Watcher notifications** in the workflow configuration.
+- **Log:** `~/Library/Logs/betterdisplay-profiles-watcher.log`.
+
+The launch agent runs `agent/watcher.py` from wherever the workflow is installed. Run `install` again after moving it. If the script is gone, launchd stops restarting it. To remove it by hand, for example after deleting the workflow:
 
 ```sh
-agent/watcher.py install     # also: uninstall, status, run (foreground)
+launchctl bootout gui/$(id -u)/com.grybkov.betterdisplay.watcher
+rm ~/Library/LaunchAgents/com.grybkov.betterdisplay.watcher.plist
 ```
-
-It reacts when a display appears, or when a display reports a new native resolution. A monitor switching its picture-by-picture layout does that. It also runs once at login.
-
-It ignores displays going away, mode changes and mirroring. So it does not undo a profile that turns a monitor off, or a mode you picked by hand.
-
-It checks the list of active displays every 2 seconds. That is a few CoreGraphics calls and costs next to nothing. Display change callbacks would be nicer, but macOS does not deliver them to a plain Python process.
-
-- **Settings** (workflow configuration): **Watcher profile** (`BD_AUTO_PROFILE`, default `Monitor`) and **Watcher notifications** (`BD_WATCH_NOTIFY`).
-- **Log:** `~/Library/Logs/betterdisplay-profiles-watcher.log`.
-- The launch agent runs `agent/watcher.py` from wherever the workflow is installed. Run `install` again after moving it. If the script is gone, launchd stops restarting it.
-- To remove it by hand, for example after deleting the workflow:
-
-  ```sh
-  launchctl bootout gui/$(id -u)/com.grybkov.betterdisplay.watcher
-  rm ~/Library/LaunchAgents/com.grybkov.betterdisplay.watcher.plist
-  ```
 
 ### Command line
 
@@ -409,6 +489,7 @@ lib/bdprofiles.py where           # which profiles file is in use
 lib/bdprofiles.py delete Desk
 lib/bdprofiles.py main TAGID      # make a display main
 lib/bdprofiles.py auto NAME CANDIDATE...
+lib/bdprofiles.py watch NAME      # the auto profile the watcher applies (--none to clear)
 ```
 
 ## How applying works
@@ -451,7 +532,7 @@ The CLI reads the same configuration from the workflow's `prefs.plist`, so it us
 
 Plain JSON, safe to edit by hand. Default: `~/.config/betterdisplay-profiles/profiles.json`. `BD_PROFILES` (workflow configuration or environment) points to any other file.
 
-Each display entry has `connected` (`on`, `off` or `toggle`) and a `settings` object. Most BetterDisplay `set` parameters work in `settings`, for example `"brightness": "0.8"`. `"mirror": "main"` makes the display mirror the main one. An auto profile is `{"auto": ["Desk", "Split 50"]}`.
+Each display entry has `connected` (`on`, `off` or `toggle`) and a `settings` object. Most BetterDisplay `set` parameters work in `settings`, for example `"brightness": "0.8"`. `"mirror": "main"` makes the display mirror the main one. An auto profile is `{"auto": ["Desk", "Split 50"]}`, plus `"watch": true` on the one the watcher applies.
 
 Settings keys become BetterDisplay commands, so treat a profiles file from someone else like a script. Keys that pick another display, reset a monitor, send raw DDC or quit the app are ignored. The files are written with owner-only permissions, because they contain display serial numbers.
 
@@ -460,7 +541,7 @@ Settings keys become BetterDisplay commands, so treat a profiles file from someo
 | Part | Path | What it does |
 | --- | --- | --- |
 | Library and CLI | `lib/bdprofiles.py` | Talks to BetterDisplay. Profiles, apply, auto-pick, storage. |
-| Alfred | `alfred/` | `bd` and `bde`, the editor window, `bd agent`. |
+| Alfred | `alfred/` | `bdp` and `bdpe`, the editor window, `bdp agent`. |
 | Watcher | `agent/watcher.py` | Optional launch agent. |
 
 The Alfred part and the watcher only call the library. Either works without the other.
@@ -528,6 +609,20 @@ MIT. See [LICENSE](LICENSE).
 			<key>ypos</key>
 			<integer>200</integer>
 		</dict>
+		<key>B1D0F11E-0000-4000-8000-000000000008</key>
+		<dict>
+			<key>xpos</key>
+			<integer>40</integer>
+			<key>ypos</key>
+			<integer>480</integer>
+		</dict>
+		<key>B1D0F11E-0000-4000-8000-000000000009</key>
+		<dict>
+			<key>xpos</key>
+			<integer>260</integer>
+			<key>ypos</key>
+			<integer>480</integer>
+		</dict>
 	</dict>
 	<key>userconfigurationconfig</key>
 	<array>
@@ -535,7 +630,7 @@ MIT. See [LICENSE](LICENSE).
 			<key>config</key>
 			<dict>
 				<key>default</key>
-				<string>bd</string>
+				<string>bdp</string>
 				<key>placeholder</key>
 				<string></string>
 				<key>required</key>
@@ -556,7 +651,7 @@ MIT. See [LICENSE](LICENSE).
 			<key>config</key>
 			<dict>
 				<key>default</key>
-				<string>bde</string>
+				<string>bdpe</string>
 				<key>placeholder</key>
 				<string></string>
 				<key>required</key>
@@ -624,22 +719,20 @@ MIT. See [LICENSE](LICENSE).
 			<key>config</key>
 			<dict>
 				<key>default</key>
-				<string>Monitor</string>
-				<key>placeholder</key>
-				<string></string>
+				<true/>
 				<key>required</key>
-				<true/>
-				<key>trim</key>
-				<true/>
+				<false/>
+				<key>text</key>
+				<string>Check for updates</string>
 			</dict>
 			<key>description</key>
-			<string>Profile the display watcher applies (bd agent). Usually an auto profile.</string>
+			<string>Once a day, ask GitHub for a newer release and offer it in bd. Never installs without asking.</string>
 			<key>label</key>
-			<string>Watcher profile</string>
+			<string>Updates</string>
 			<key>type</key>
-			<string>textfield</string>
+			<string>checkbox</string>
 			<key>variable</key>
-			<string>BD_AUTO_PROFILE</string>
+			<string>BD_UPDATE_CHECK</string>
 		</dict>
 		<dict>
 			<key>config</key>

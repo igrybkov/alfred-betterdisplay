@@ -35,6 +35,20 @@
         {
           "constraints": { "region": "top" },
           "type": "view",
+          "layout": "border",
+          "spacing": 8,
+          "components": [
+            {
+              "constraints": { "region": "bottom" },
+              "id": "help",
+              "type": "label",
+              "text": "",
+              "colour": "secondaryLabelColor",
+              "font": { "size": "small" }
+            },
+            {
+          "constraints": { "region": "top" },
+          "type": "view",
           "layout": "inline",
           "spacing": 12,
           "components": [
@@ -59,6 +73,8 @@
               "constraints": { "size": { "width": 240 } }
             }
           ]
+            }
+          ]
         },
         {
           "constraints": { "region": "centre" },
@@ -75,6 +91,17 @@
           "spacing": 12,
           "components": [
             { "id": "status", "type": "label", "text": "", "colour": "secondaryLabelColor" },
+            {
+              "type": "button",
+              "text": "Close",
+              "shortcut": "⎋",
+              "events": [
+                {
+                  "triggers": "actioned",
+                  "action": { "type": "json", "src": { "finish": {} } }
+                }
+              ]
+            },
             {
               "id": "deleteButton",
               "type": "button",

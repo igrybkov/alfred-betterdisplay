@@ -18,7 +18,9 @@ EXTERNAL = "B1D0F11E-0000-4000-8000-000000000004"
 EDITOR = "B1D0F11E-0000-4000-8000-000000000005"
 EDITOR_KW = "B1D0F11E-0000-4000-8000-000000000006"
 RUN_APPLY = "B1D0F11E-0000-4000-8000-000000000007"
-OWNED = {FILTER, RUN, NOTIFY, EXTERNAL, EDITOR, EDITOR_KW, RUN_APPLY}
+EDIT_TRIGGER = "B1D0F11E-0000-4000-8000-000000000008"
+EDIT_CALL = "B1D0F11E-0000-4000-8000-000000000009"
+OWNED = {FILTER, RUN, NOTIFY, EXTERNAL, EDITOR, EDITOR_KW, RUN_APPLY, EDIT_TRIGGER, EDIT_CALL}
 
 CMD, ALT, CTRL = 1048576, 524288, 262144
 
@@ -115,6 +117,22 @@ plist = {
             },
         },
         {
+            # Alfred UI only launches from a Keyword or Hotkey, not straight
+            # from a Script Filter. So ⌃↩ in bd calls this internal trigger,
+            # which opens the editor with the profile name as its argument.
+            "uid": EDIT_TRIGGER,
+            "type": "alfred.workflow.trigger.external",
+            "version": 1,
+            "config": {"triggerid": "edit", "availableviaurlhandler": False},
+        },
+        {
+            "uid": EDIT_CALL,
+            "type": "alfred.workflow.output.callexternaltrigger",
+            "version": 1,
+            "config": {"externaltriggerid": "edit", "workflowbundleid": "self",
+                       "passinputasargument": True, "passvariables": False},
+        },
+        {
             "uid": EDITOR,
             "type": "alfred.workflow.userinterface.alfredui",
             "version": 1,
@@ -138,11 +156,12 @@ plist = {
             conn(RUN),
             conn(RUN, CMD, "Overwrite with the current setup"),
             conn(RUN, ALT, "Delete"),
-            conn(EDITOR, CTRL, "Open in editor"),
+            conn(EDIT_CALL, CTRL, "Open in editor"),
         ],
         EXTERNAL: [conn(RUN_APPLY)],
         RUN_APPLY: [conn(NOTIFY)],
         EDITOR_KW: [conn(EDITOR)],
+        EDIT_TRIGGER: [conn(EDITOR)],
         # The editor's "Save & Apply" finishes with "apply\t<name>".
         EDITOR: [conn(RUN)],
         RUN: [conn(NOTIFY)],
@@ -153,6 +172,8 @@ plist = {
         RUN_APPLY: {"xpos": 480, "ypos": 200},
         EDITOR_KW: {"xpos": 40, "ypos": 340},
         EDITOR: {"xpos": 260, "ypos": 340},
+        EDIT_CALL: {"xpos": 260, "ypos": 480},
+        EDIT_TRIGGER: {"xpos": 40, "ypos": 480},
         RUN: {"xpos": 480, "ypos": 40},
         NOTIFY: {"xpos": 700, "ypos": 40},
     },
@@ -162,14 +183,14 @@ plist = {
             "variable": "keyword",
             "label": "Keyword",
             "description": "",
-            "config": {"default": "bd", "placeholder": "", "required": True, "trim": True},
+            "config": {"default": "bdp", "placeholder": "", "required": True, "trim": True},
         },
         {
             "type": "textfield",
             "variable": "editor_keyword",
             "label": "Editor keyword",
             "description": "",
-            "config": {"default": "bde", "placeholder": "", "required": True, "trim": True},
+            "config": {"default": "bdpe", "placeholder": "", "required": True, "trim": True},
         },
         {
             "type": "popupbutton",
@@ -192,11 +213,11 @@ plist = {
             "config": {"default": "", "placeholder": "~/path/to/profiles.json", "required": False, "trim": True},
         },
         {
-            "type": "textfield",
-            "variable": "BD_AUTO_PROFILE",
-            "label": "Watcher profile",
-            "description": "Profile the display watcher applies (bd agent). Usually an auto profile.",
-            "config": {"default": "Monitor", "placeholder": "", "required": True, "trim": True},
+            "type": "checkbox",
+            "variable": "BD_UPDATE_CHECK",
+            "label": "Updates",
+            "description": "Once a day, ask GitHub for a newer release and offer it in bd. Never installs without asking.",
+            "config": {"default": True, "text": "Check for updates", "required": False},
         },
         {
             "type": "checkbox",

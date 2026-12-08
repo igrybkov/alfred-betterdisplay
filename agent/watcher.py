@@ -7,9 +7,10 @@
     watcher.py status       Is it running? Last log lines.
 
 It polls a cheap CoreGraphics fingerprint of the active displays (ids and
-pixel sizes) every couple of seconds, waits for changes to settle, then applies the auto profile (setting BD_AUTO_PROFILE,
-default "Monitor") when a display appeared or a display's native resolution
-changed. A monitor switching its picture-by-picture layout reports a new
+pixel sizes) every couple of seconds, waits for changes to settle, then applies the auto profile marked `"watch": true` when a display appeared
+or a display's native resolution changed. Mark one in the editor ("Apply
+automatically when the display layout changes"). With none marked, it does
+nothing. A monitor switching its picture-by-picture layout reports a new
 native resolution, so that counts.
 
 It does not react to displays going away, mode changes or mirroring. So it
@@ -98,8 +99,8 @@ def signature() -> set[tuple[str, str]]:
 
 
 class Watcher:
-    def __init__(self, profile: str):
-        self.profile = profile
+    def __init__(self):
+        self.idle_logged = False
         self.baseline: set[tuple[str, str]] = set()  # empty: act once at start
         self.dirty = True
         self.last_event = 0.0
@@ -139,10 +140,18 @@ class Watcher:
         self.baseline = sig
         if not new:
             return
-        log("new: " + ", ".join(f"{k[:8]}… {n}" for k, n in sorted(new)))
+        # Read every time: the mark can move or disappear while we run.
+        profile = core.watched_profile(core.load_profiles())
+        if profile is None:
+            if not self.idle_logged:
+                log("no auto profile is set to apply automatically; doing nothing")
+                self.idle_logged = True
+            return
+        self.idle_logged = False
+        log("new: " + ", ".join(f"{k[:8]}… {n}" for k, n in sorted(new)) + f"; applying '{profile}'")
         self.last_apply = time.monotonic()
         try:
-            msg = core.cmd_apply(self.profile)
+            msg = core.cmd_apply(profile)
             log(msg.replace("\n", " | "))
             notify(msg.splitlines()[0])
         except core.BDError as e:
@@ -176,7 +185,11 @@ class Watcher:
             )
 
         trim_log()
-        log(f"watching; auto profile '{self.profile}', profiles {core.profiles_path()}")
+        try:
+            target = core.watched_profile(core.load_profiles()) or "none set"
+        except Exception:
+            target = "unknown"
+        log(f"watching; applies '{target}' from {core.profiles_path()}")
         last = fingerprint()
         while True:
             time.sleep(POLL)
@@ -225,7 +238,11 @@ def install() -> str:
     r = _launchctl("bootstrap", _domain(), str(PLIST))
     if r.returncode != 0:
         return f"Could not start the watcher: {r.stderr.strip() or r.stdout.strip()}"
-    return f"Watcher installed. It applies '{auto_profile()}' when the display layout changes."
+    target = core.watched_profile(core.load_profiles())
+    if target:
+        return f"Watcher installed. It applies '{target}' when the display layout changes."
+    return ("Watcher installed, but no auto profile is set to apply automatically. "
+            "Open one in the editor and check 'Apply automatically'.")
 
 
 def uninstall() -> str:
@@ -250,14 +267,10 @@ def status() -> str:
     return "\n".join(lines)
 
 
-def auto_profile() -> str:
-    return core.setting("BD_AUTO_PROFILE", "Monitor")
-
-
 def main(argv: list[str]) -> int:
     cmd = argv[0] if argv else ""
     if cmd == "run":
-        Watcher(auto_profile()).run()
+        Watcher().run()
     elif cmd == "install":
         print(install())
     elif cmd == "uninstall":

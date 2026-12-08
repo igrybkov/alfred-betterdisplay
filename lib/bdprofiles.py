@@ -21,6 +21,7 @@ Usage (CLI):
     lib/bdprofiles.py delete NAME
     lib/bdprofiles.py main TAGID                # make a display main
     lib/bdprofiles.py auto NAME CANDIDATE...   # pick the first candidate that fits
+    lib/bdprofiles.py watch NAME|--none        # auto profile the watcher applies
 
 Stdlib only. Talks to BetterDisplay through its bundled CLI binary.
 """
@@ -610,6 +611,8 @@ def cmd_save(name: str) -> str:
         name = find_profile(profiles, name)  # keep existing spelling on overwrite
     except BDError:
         pass
+    if name in profiles and is_auto(profiles[name]):
+        raise BDError(f"'{name}' is an auto profile. Edit it in the editor instead")
     profiles[name] = {"displays": displays}
     save_profiles(profiles)
     save_state(last=name)
@@ -628,62 +631,103 @@ def main_display(known: list[dict]) -> dict | None:
     return None
 
 
-def pick_auto(name: str, profiles: dict) -> tuple[str | None, str]:
-    """Choose the first candidate of an auto profile that fits the displays.
+def is_auto(profile: dict) -> bool:
+    return "auto" in profile
+
+
+def watched_profile(profiles: dict) -> str | None:
+    """The auto profile marked `"watch": true`: the one the display watcher
+    applies when the layout changes. At most one profile carries the mark."""
+    return next((n for n, p in profiles.items() if is_auto(p) and p.get("watch")), None)
+
+
+def set_watched(profiles: dict, name: str | None) -> None:
+    for n, p in profiles.items():
+        if is_auto(p):
+            if n == name:
+                p["watch"] = True
+            else:
+                p.pop("watch", None)
+
+
+def profile_natives(profile: dict) -> list[str]:
+    """What a candidate matches on, e.g. ["LG ULTRAFINE 2560x2160"]."""
+    return [
+        f"{e.get('name', '?')} {e['native']}"
+        for e in profile.get("displays", [])
+        if e.get("native") and e.get("connected", "on") != "off"
+    ]
+
+
+def match_auto(name: str, profiles: dict, wake: bool = True) -> dict:
+    """Evaluate an auto profile's candidates in order.
 
     A candidate fits when every display that carries a recorded native
     resolution is on and reports the same one. Other displays may be missing:
-    a closed lid removes the built-in from the list entirely.
-    Displays the candidates need are turned on first: native resolution can
-    only be read from a display that is on.
+    a closed lid removes the built-in from the list entirely. A candidate
+    with no recorded native resolution never fits.
+
+    wake=True turns on the displays the candidates need first, since native
+    resolution can only be read from a display that is on. The editor's
+    preview passes wake=False and only reads.
+
+    Returns {"chosen": name or None, "missing": [...], "reasons": {cand: why},
+    "seen": "LG ULTRAFINE 2560x2160, ..."}.
     """
-    cands = [c for c in profiles[name].get("auto", []) if c in profiles]
+    listed = profiles[name].get("auto", [])
+    missing = [c for c in listed if c not in profiles or is_auto(profiles[c])]
+    cands = [c for c in listed if c not in missing]
     known = known_displays()
-    need = set()
-    for c in cands:
-        for e, d in resolve(profiles[c], known):
-            if d is not None and e.get("connected", "on") != "off" and not d["on"]:
-                need.add(d["tagID"])
-    by_tag = {d["tagID"]: d for d in known}
-    for t in need:
-        set_connected(by_tag[t], True)
-    if need:
-        known = wait_until_on(need)
+    if wake:
+        need = set()
+        for c in cands:
+            for e, d in resolve(profiles[c], known):
+                if d is not None and e.get("connected", "on") != "off" and not d["on"]:
+                    need.add(d["tagID"])
+        by_tag = {d["tagID"]: d for d in known}
+        for t in need:
+            set_connected(by_tag[t], True)
+        if need:
+            known = wait_until_on(need)
     natives: dict[str, str | None] = {}
+    reasons: dict[str, str] = {}
+    chosen = None
     for c in cands:
-        fits = True
+        why = ""
         checked = 0
         for e, d in resolve(profiles[c], known):
             if e.get("connected", "on") == "off" or not e.get("native"):
                 continue
             if d is None or not d["on"]:
-                fits = False
+                why = f"{e.get('name', '?')} is not on"
                 break
             checked += 1
-            if e.get("native"):
-                if d["tagID"] not in natives:
-                    natives[d["tagID"]] = native_resolution(d)
-                if natives[d["tagID"]] != e["native"]:
-                    fits = False
-                    break
-        if fits and checked:
-            return c, ""
-    seen = ", ".join(
-        f"{label(d)} {natives.get(d['tagID']) or '?'}" for d in known if d["tagID"] in natives
-    )
-    return None, f"No profile in '{name}' fits ({seen or 'no displays checked'})"
+            if d["tagID"] not in natives:
+                natives[d["tagID"]] = native_resolution(d)
+            if natives[d["tagID"]] != e["native"]:
+                why = f"{label(d)} is {natives[d['tagID']] or '?'}, needs {e['native']}"
+                break
+        if not why and not checked:
+            why = "no native resolution saved; re-save it as a snapshot"
+        reasons[c] = why or "fits"
+        if not why and chosen is None:
+            chosen = c
+    seen = ", ".join(f"{label(d)} {natives.get(d['tagID']) or '?'}" for d in known if d["tagID"] in natives)
+    return {"chosen": chosen, "missing": missing, "reasons": reasons, "seen": seen}
 
 
 def cmd_apply(name: str) -> str:
     ensure_running()
     profiles = load_profiles()
     name = find_profile(profiles, name)
-    if "auto" in profiles[name]:
-        chosen, why = pick_auto(name, profiles)
-        if chosen is None:
-            raise BDError(why)
+    if is_auto(profiles[name]):
+        m = match_auto(name, profiles)
+        note = f" (missing from '{name}': {', '.join(m['missing'])})" if m["missing"] else ""
+        if m["chosen"] is None:
+            raise BDError(f"No profile in '{name}' fits ({m['seen'] or 'no displays checked'}){note}")
         save_state(last=name)
-        return cmd_apply(chosen).replace(f"Applied '{chosen}'", f"Applied '{chosen}' (via {name})", 1)
+        msg = cmd_apply(m["chosen"])
+        return msg.replace(f"Applied '{m['chosen']}'", f"Applied '{m['chosen']}' (via {name})", 1) + note
     known = known_displays()
     pairs = resolve(profiles[name], known)
 
@@ -788,10 +832,24 @@ def cmd_apply(name: str) -> str:
     return msg
 
 
+def _replace_in_autos(profiles: dict, old: str, new: str | None) -> None:
+    """Keep auto profiles pointing at the right names after a rename or
+    delete (new=None removes the reference)."""
+    for p in profiles.values():
+        if is_auto(p):
+            p["auto"] = [new if c == old else c for c in p["auto"] if not (c == old and new is None)]
+
+
+def rename_profile(profiles: dict, old: str, new: str) -> None:
+    profiles[new] = profiles.pop(old)
+    _replace_in_autos(profiles, old, new)
+
+
 def cmd_delete(name: str) -> str:
     profiles = load_profiles()
     name = find_profile(profiles, name)
     del profiles[name]
+    _replace_in_autos(profiles, name, None)
     save_profiles(profiles)
     return f"Deleted '{name}'"
 
@@ -826,7 +884,8 @@ def summarize_entry(e: dict) -> str:
 
 def summarize(profile: dict) -> str:
     if "auto" in profile:
-        return "auto: " + " → ".join(profile["auto"])
+        tag = "auto, watcher" if profile.get("watch") else "auto"
+        return f"{tag}: " + " → ".join(profile["auto"])
     return " · ".join(summarize_entry(e) for e in profile.get("displays", []))
 
 
@@ -874,12 +933,22 @@ def main(argv: list[str]) -> int:
             print(cmd_status())
         elif cmd == "auto":
             # lib/bdprofiles.py auto Monitor Desk "Split 50" "Split 25"
-            if len(rest) < 3:
-                raise BDError("Usage: auto NAME CANDIDATE CANDIDATE...")
+            if len(rest) < 2:
+                raise BDError("Usage: auto NAME CANDIDATE...")
             profiles = load_profiles()
-            profiles[rest[0]] = {"auto": rest[1:]}
+            keep = profiles.get(rest[0], {}).get("watch")
+            profiles[rest[0]] = {"auto": rest[1:], **({"watch": True} if keep else {})}
             save_profiles(profiles)
             print(f"Saved '{rest[0]}': " + summarize(profiles[rest[0]]))
+        elif cmd == "watch":
+            # lib/bdprofiles.py watch Monitor   |   lib/bdprofiles.py watch --none
+            profiles = load_profiles()
+            target = None if name in ("", "--none") else find_profile(profiles, name)
+            if target and not is_auto(profiles[target]):
+                raise BDError(f"'{target}' is not an auto profile")
+            set_watched(profiles, target)
+            save_profiles(profiles)
+            print(f"The watcher applies '{target}'" if target else "The watcher applies nothing")
         elif cmd == "where":
             print(profiles_path())
         elif cmd == "show":
