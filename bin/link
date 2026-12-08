@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Symlink this repo into Alfred's workflows folder for live development.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+prefs="$HOME/Library/Application Support/Alfred/prefs.json"
+alfred_dir="$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["current"])' "$prefs")"
+target="$alfred_dir/workflows/$(basename "$(pwd)")"
+
+if [[ -e "$target" ]]; then
+  echo "Already linked: $target"
+  exit 0
+fi
+ln -s "$(pwd)" "$target"
+echo "Linked: $target"

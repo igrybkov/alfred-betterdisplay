@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Generate info.plist. Edit this file, not info.plist, then re-run it.
+
+Keeps the plist reviewable as code. Alfred may rewrite info.plist when you
+touch the workflow in its editor; re-run this to reset it.
+"""
+
+import plistlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+VERSION_FILE = ROOT / "VERSION"
+
+FILTER = "B1D0F11E-0000-4000-8000-000000000001"
+RUN = "B1D0F11E-0000-4000-8000-000000000002"
+NOTIFY = "B1D0F11E-0000-4000-8000-000000000003"
+EXTERNAL = "B1D0F11E-0000-4000-8000-000000000004"
+EDITOR = "B1D0F11E-0000-4000-8000-000000000005"
+EDITOR_KW = "B1D0F11E-0000-4000-8000-000000000006"
+RUN_APPLY = "B1D0F11E-0000-4000-8000-000000000007"
+OWNED = {FILTER, RUN, NOTIFY, EXTERNAL, EDITOR, EDITOR_KW, RUN_APPLY}
+
+CMD, ALT, CTRL = 1048576, 524288, 262144
+
+
+def conn(dest, mods=0, sub=""):
+    return {"destinationuid": dest, "modifiers": mods, "modifiersubtext": sub, "vitoclose": False}
+
+README = (ROOT / "README.md").read_text() if (ROOT / "README.md").exists() else ""
+
+plist = {
+    "bundleid": "com.grybkov.betterdisplay",
+    "name": "BetterDisplay Profiles",
+    "description": "Switch saved multi-monitor display setups",
+    "category": "Tools",
+    "createdby": "Illia Grybkov",
+    "webaddress": "https://github.com/igrybkov/alfred-betterdisplay",
+    "version": VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else "0.1.0",
+    "readme": README,
+    "disabled": False,
+    "objects": [
+        {
+            "uid": FILTER,
+            "type": "alfred.workflow.input.scriptfilter",
+            "version": 3,
+            "config": {
+                "keyword": "{var:keyword}",
+                "withspace": True,
+                "argumenttype": 1,  # argument optional
+                "argumenttreatemptyqueryasnil": False,
+                "argumenttrimmode": 0,
+                "alfredfiltersresults": False,  # the script filters, so "Save as <query>" works
+                "alfredfiltersresultsmatchmode": 0,
+                "queuemode": 1,
+                "queuedelaymode": 0,
+                "queuedelaycustom": 3,
+                "queuedelayimmediatelyinitially": True,
+                "runningsubtext": "",
+                "title": "Display profiles",
+                "subtext": "↩ apply · ⌘↩ overwrite with current · ⌥↩ delete",
+                "type": 0,  # /bin/bash
+                "scriptargtype": 1,  # argv
+                "escaping": 102,
+                "script": '/usr/bin/python3 ./alfred/alfred.py filter "$1"',
+                "scriptfile": "",
+            },
+        },
+        {
+            "uid": RUN,
+            "type": "alfred.workflow.action.script",
+            "version": 2,
+            "config": {
+                "type": 0,
+                "scriptargtype": 1,
+                "escaping": 102,
+                "concurrently": False,
+                "script": '/usr/bin/python3 ./alfred/alfred.py run "$1"',
+                "scriptfile": "",
+            },
+        },
+        {
+            # Apply only. The URL trigger and hotkeys connect here, never to
+            # RUN: anything can open an alfred:// URL, so it must not be able
+            # to save, delete or install the launch agent.
+            "uid": RUN_APPLY,
+            "type": "alfred.workflow.action.script",
+            "version": 2,
+            "config": {
+                "type": 0,
+                "scriptargtype": 1,
+                "escaping": 102,
+                "concurrently": False,
+                "script": '/usr/bin/python3 ./alfred/alfred.py apply "$1"',
+                "scriptfile": "",
+            },
+        },
+        {
+            "uid": EXTERNAL,
+            "type": "alfred.workflow.trigger.external",
+            "version": 1,
+            # alfred://runtrigger/com.grybkov.betterdisplay/apply/?argument=Desk
+            "config": {"triggerid": "apply", "availableviaurlhandler": True},
+        },
+        {
+            "uid": EDITOR_KW,
+            "type": "alfred.workflow.input.keyword",
+            "version": 1,
+            "config": {
+                "keyword": "{var:editor_keyword}",
+                "argumenttype": 2,  # no argument
+                "withspace": False,
+                "text": "Display profile editor",
+                "subtext": "Choose which displays each profile turns on, off or toggles",
+                "skipuniversalaction": True,
+            },
+        },
+        {
+            "uid": EDITOR,
+            "type": "alfred.workflow.userinterface.alfredui",
+            "version": 1,
+            "config": {"path": "alfred/editor.alfredui", "stackview": False, "launchmode": 0},
+        },
+        {
+            "uid": NOTIFY,
+            "type": "alfred.workflow.output.notification",
+            "version": 1,
+            "config": {
+                "title": "BetterDisplay",
+                "text": "{query}",
+                "onlyshowifquerypopulated": True,
+                "removeextension": False,
+                "lastpathcomponent": False,
+            },
+        },
+    ],
+    "connections": {
+        FILTER: [
+            conn(RUN),
+            conn(RUN, CMD, "Overwrite with the current setup"),
+            conn(RUN, ALT, "Delete"),
+            conn(EDITOR, CTRL, "Open in editor"),
+        ],
+        EXTERNAL: [conn(RUN_APPLY)],
+        RUN_APPLY: [conn(NOTIFY)],
+        EDITOR_KW: [conn(EDITOR)],
+        # The editor's "Save & Apply" finishes with "apply\t<name>".
+        EDITOR: [conn(RUN)],
+        RUN: [conn(NOTIFY)],
+    },
+    "uidata": {
+        FILTER: {"xpos": 40, "ypos": 40},
+        EXTERNAL: {"xpos": 40, "ypos": 200},
+        RUN_APPLY: {"xpos": 480, "ypos": 200},
+        EDITOR_KW: {"xpos": 40, "ypos": 340},
+        EDITOR: {"xpos": 260, "ypos": 340},
+        RUN: {"xpos": 480, "ypos": 40},
+        NOTIFY: {"xpos": 700, "ypos": 40},
+    },
+    "userconfigurationconfig": [
+        {
+            "type": "textfield",
+            "variable": "keyword",
+            "label": "Keyword",
+            "description": "",
+            "config": {"default": "bd", "placeholder": "", "required": True, "trim": True},
+        },
+        {
+            "type": "textfield",
+            "variable": "editor_keyword",
+            "label": "Editor keyword",
+            "description": "",
+            "config": {"default": "bde", "placeholder": "", "required": True, "trim": True},
+        },
+        {
+            "type": "popupbutton",
+            "variable": "BD_STORE",
+            "label": "Store profiles",
+            "description": "Alfred sync folder: profiles follow Alfred's own sync (iCloud, Dropbox) to your other Macs.",
+            "config": {
+                "default": "local",
+                "pairs": [
+                    ["On this Mac (~/.config)", "local"],
+                    ["In Alfred's sync folder", "alfred"],
+                ],
+            },
+        },
+        {
+            "type": "textfield",
+            "variable": "BD_PROFILES",
+            "label": "Custom profiles file",
+            "description": "Optional. A JSON file path that overrides the setting above.",
+            "config": {"default": "", "placeholder": "~/path/to/profiles.json", "required": False, "trim": True},
+        },
+        {
+            "type": "textfield",
+            "variable": "BD_AUTO_PROFILE",
+            "label": "Watcher profile",
+            "description": "Profile the display watcher applies (bd agent). Usually an auto profile.",
+            "config": {"default": "Monitor", "placeholder": "", "required": True, "trim": True},
+        },
+        {
+            "type": "checkbox",
+            "variable": "BD_WATCH_NOTIFY",
+            "label": "Watcher notifications",
+            "description": "",
+            "config": {"default": True, "text": "Notify when the watcher applies a profile", "required": False},
+        },
+    ],
+    "variablesdontexport": [],
+}
+
+# Merge: keep objects, connections and layout the user added in Alfred's
+# editor (hotkeys, for example). Alfred writes into this file directly when
+# the repo is linked, so a plain overwrite would delete them.
+existing_path = ROOT / "info.plist"
+if existing_path.exists():
+    with open(existing_path, "rb") as f:
+        old = plistlib.load(f)
+    plist["objects"] += [o for o in old.get("objects", []) if o.get("uid") not in OWNED]
+    for uid, conns in old.get("connections", {}).items():
+        if uid not in OWNED:
+            plist["connections"][uid] = conns
+    for uid, pos in old.get("uidata", {}).items():
+        if uid not in OWNED:
+            plist["uidata"][uid] = pos
+
+with open(ROOT / "info.plist", "wb") as f:
+    plistlib.dump(plist, f)
+print("wrote info.plist")
+
+# Alfred caches workflows and does not notice edits made through the
+# bin/link symlink. Ask it to reload; harmless if Alfred is not running.
+import subprocess
+
+subprocess.run(
+    ["osascript", "-e", f'tell application id "com.runningwithcrayons.Alfred" to reload workflow "{plist["bundleid"]}"'],
+    capture_output=True,
+)

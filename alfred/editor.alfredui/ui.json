@@ -1,0 +1,116 @@
+{
+  "bundleid": "com.grybkov.betterdisplay.editor",
+  "log": { "level": "info", "internal": true },
+  "variablesconfig": {
+    "initial": { "src": "args[0]", "scriptenv": true, "default": "" },
+    "draft": { "scriptenv": true, "default": {} },
+    "BD_STORE": { "src": "variable", "scriptenv": true, "default": "" },
+    "BD_PROFILES": { "src": "variable", "scriptenv": true, "default": "" }
+  },
+  "window": {
+    "title": "Display Profiles",
+    "size": { "width": 1080, "height": 520 },
+    "padding": 16,
+    "root": {
+      "type": "view",
+      "layout": "border",
+      "spacing": 12,
+      "events": [
+        {
+          "triggers": "preload",
+          "action": { "type": "script", "src": "scripts/load", "args": "{var:initial}" }
+        }
+      ],
+      "shortcuts": [
+        {
+          "shortcut": "⌘S",
+          "action": { "type": "script", "src": "scripts/save", "args": ["{value:nameField.text}"] }
+        },
+        {
+          "shortcut": "⌘↩",
+          "action": { "type": "script", "src": "scripts/save", "args": ["{value:nameField.text}", "apply"] }
+        }
+      ],
+      "components": [
+        {
+          "constraints": { "region": "top" },
+          "type": "view",
+          "layout": "inline",
+          "spacing": 12,
+          "components": [
+            { "type": "label", "text": "Profile" },
+            {
+              "id": "profilePicker",
+              "type": "picker",
+              "items": [{ "text": "Loading…", "value": "" }],
+              "events": [
+                {
+                  "triggers": "changed",
+                  "action": { "type": "script", "src": "scripts/load", "args": "{value:self.selected.value}" }
+                }
+              ]
+            },
+            { "type": "label", "text": "Name" },
+            {
+              "id": "nameField",
+              "type": "textfield",
+              "placeholder": "Desk, Couch, Virtual toggle…",
+              "focus": true,
+              "constraints": { "size": { "width": 240 } }
+            }
+          ]
+        },
+        {
+          "constraints": { "region": "centre" },
+          "id": "rows",
+          "type": "view",
+          "layout": "form",
+          "spacing": 10,
+          "components": [{ "type": "label", "text": "Reading displays…", "colour": "secondaryLabelColor" }]
+        },
+        {
+          "constraints": { "region": "bottom" },
+          "type": "view",
+          "layout": "inline",
+          "spacing": 12,
+          "components": [
+            { "id": "status", "type": "label", "text": "", "colour": "secondaryLabelColor" },
+            {
+              "id": "deleteButton",
+              "type": "button",
+              "text": "Delete",
+              "enabled": false,
+              "events": [
+                {
+                  "triggers": "actioned",
+                  "confirm": { "title": "Delete this profile?" },
+                  "action": { "type": "script", "src": "scripts/delete" }
+                }
+              ]
+            },
+            {
+              "type": "button",
+              "text": "Save",
+              "events": [
+                {
+                  "triggers": "actioned",
+                  "action": { "type": "script", "src": "scripts/save", "args": ["{value:nameField.text}"] }
+                }
+              ]
+            },
+            {
+              "type": "button",
+              "text": "Save & Apply",
+              "events": [
+                {
+                  "triggers": "actioned",
+                  "action": { "type": "script", "src": "scripts/save", "args": ["{value:nameField.text}", "apply"] }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

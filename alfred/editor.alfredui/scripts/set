@@ -1,0 +1,3 @@
+#!/bin/bash
+# Thin wrapper: the logic lives in alfred/alfred.py (ui-set).
+exec /usr/bin/python3 "$(dirname "$0")/../../alfred.py" ui-set "$@"

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Tag a release and publish it on GitHub with the .alfredworkflow attached.
+#   bin/release 0.2.0
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+version="${1:?usage: bin/release VERSION (e.g. 0.2.0)}"
+version="${version#v}"
+
+if [[ -n "$(git status --porcelain)" ]]; then
+  echo "Uncommitted changes. Commit or stash them first." >&2
+  exit 1
+fi
+if [[ "$(git branch --show-current)" != "main" ]]; then
+  echo "Release from the main branch." >&2
+  exit 1
+fi
+
+echo "$version" > VERSION
+./bin/package
+git add VERSION info.plist
+git commit -m "Release v$version" || true
+git tag -s "v$version" -m "v$version"
+git push --follow-tags origin main
+
+gh release create "v$version" --verify-tag --generate-notes --title "v$version" \
+  ./*.alfredworkflow

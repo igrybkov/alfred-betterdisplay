@@ -1,0 +1,4 @@
+*.alfredworkflow
+__pycache__/
+.DS_Store
+prefs.plist
