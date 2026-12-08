@@ -463,18 +463,23 @@ Or from the command line: `lib/bdprofiles.py auto Monitor Desk "Split 50" "Split
 An optional launch agent. When the display layout changes, it applies the auto profile marked **Apply automatically when the display layout changes**. Nothing else ever runs it.
 
 - **What it applies:** the one auto profile with that mark. Set it in the editor, or with `lib/bdprofiles.py watch Monitor`. Only one profile can have it, so marking another one moves it. If no profile has it, for example after you delete that profile, the watcher does nothing and says so in its log. `bdp agent` always shows which profile it applies.
-- **When:** when a display appears, or when a display reports a new native resolution, which is what a monitor switching layouts does. Also once at login.
+- **When:** when a display appears, or when a display reports a new native resolution, which is what a monitor switching layouts does. Also once at login, and when it restarts after an update.
 - **When not:** displays going away, mode changes, mirroring. So it does not undo a profile that turns a monitor off, or a mode you picked by hand.
-- **Install or remove:** `bdp agent` in Alfred, or `agent/watcher.py install`, with `uninstall`, `status` and `run` (foreground) as the other commands.
+- **Install or remove:** `bdp agent` in Alfred, or `agent/watcher.py install`, with `uninstall`, `status`, `sync` and `run` (foreground) as the other commands.
 - **Cost:** it checks the list of active displays every 2 seconds. That is a few CoreGraphics calls. Display change callbacks would be nicer, but macOS does not deliver them to a plain Python process.
 - **Notifications:** on by default when it applies something. Turn them off with **Watcher notifications** in the workflow configuration.
 - **Log:** `~/Library/Logs/betterdisplay-profiles-watcher.log`.
 
-The launch agent runs `agent/watcher.py` from wherever the workflow is installed. Run `install` again after moving it. If the script is gone, launchd stops restarting it. To remove it by hand, for example after deleting the workflow:
+**Where it runs.** macOS does not let launch agents read iCloud Drive, other cloud folders, Documents, Desktop, Downloads or external volumes. Alfred's synced workflows folder is often in one of them. So `install` copies the watcher and the library to `~/Library/Application Support/betterdisplay-profiles/watcher` and runs that copy. If your profiles file is in such a place too, for example in Alfred's sync folder, the watcher reads a copy of it: `~/.config/betterdisplay-profiles/watcher-profiles.json`.
+
+Every time you use `bdp` or `bdpe`, the workflow brings that copy up to date: new code after an update, workflow settings, and profile changes, including ones synced from another Mac. It restarts the watcher when the code or settings changed. If you edit synced profiles with the command line only, run `agent/watcher.py sync` afterwards.
+
+`uninstall` removes the copy. Deleting the workflow does not, so remove the watcher first. To remove it by hand:
 
 ```sh
 launchctl bootout gui/$(id -u)/com.grybkov.betterdisplay.watcher
 rm ~/Library/LaunchAgents/com.grybkov.betterdisplay.watcher.plist
+rm -r ~/Library/Application\ Support/betterdisplay-profiles/watcher
 ```
 
 ### Command line
@@ -524,7 +529,8 @@ In the workflow configuration, set **Store profiles** to **In Alfred's sync fold
 
 - External monitors usually match on both Macs by UUID, or by name and serial.
 - Built-in panels match by role. A mode saved on a 14" panel may not exist on a 16" one. The notification tells you. Save a separate profile per Mac in that case.
-- If the workflow itself lives in a synced Alfred folder and you install the watcher, the watcher runs code from that folder at login. Anyone who can change your sync folder can change that code. Alfred already trusts synced workflows the same way.
+- If the workflow itself lives in a synced Alfred folder and you install the watcher, the workflow copies its code from that folder into the watcher's local copy. Anyone who can change your sync folder can change that code. Alfred already trusts synced workflows the same way.
+- The watcher reads a local copy of synced profiles. See [Watcher](#watcher).
 
 The CLI reads the same configuration from the workflow's `prefs.plist`, so it uses the same file as Alfred.
 
@@ -757,7 +763,7 @@ MIT. See [LICENSE](LICENSE).
 	<key>variablesdontexport</key>
 	<array/>
 	<key>version</key>
-	<string>0.2.0</string>
+	<string>0.2.1</string>
 	<key>webaddress</key>
 	<string>https://github.com/igrybkov/alfred-betterdisplay</string>
 </dict>
